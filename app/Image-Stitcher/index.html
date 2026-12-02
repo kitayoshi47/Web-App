@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image Stitcher - 画像結合ツール</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+    }
+
+    /* 透過確認用の市松模様背景 */
+    .checkerboard {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* ドラッグ中のアイテムスタイル */
+    .dragging-item {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+    .drag-over-item {
+      border-color: #4f46e5 !important;
+      background-color: #eef2ff !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-800">
+
+  <!-- 画面全体ドラッグ＆ドロップオーバーレイ -->
+  <div id="globalDropOverlay" class="fixed inset-0 z-50 bg-indigo-900/70 backdrop-blur-sm hidden items-center justify-center p-6 pointer-events-none transition-opacity">
+    <div class="border-4 border-dashed border-white rounded-3xl p-10 text-center text-white max-w-md w-full bg-indigo-950/40 shadow-2xl">
+      <svg class="w-16 h-16 mx-auto mb-4 text-indigo-300 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+      </svg>
+      <p class="text-xl font-bold mb-1">ここに画像をドロップして追加</p>
+      <p class="text-sm text-indigo-200">PNG / JPEG / WebP / GIF などの複数画像に対応</p>
+    </div>
+  </div>
+
+  <!-- トースト通知コンテナ -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zM14 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 leading-tight">Image Stitcher</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">元の画質・サイズそのままに複数画像を縦・横結合</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="headerStats" class="hidden md:inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+          0枚の画像
+        </span>
+        <button id="clearAllBtn" type="button" disabled
+          class="px-3 py-2 text-xs sm:text-sm font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:pointer-events-none rounded-xl transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span>すべてクリア</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- 左カラム: 画像入力・リスト・設定 (5カラム) -->
+    <div class="lg:col-span-5 flex flex-col gap-5">
+
+      <!-- 1. 画像追加ドロップエリア -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+        <input type="file" id="fileInput" accept="image/*" multiple class="hidden" />
+        <div id="dropZone" role="button" tabindex="0"
+          class="border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/50 rounded-xl p-6 text-center cursor-pointer transition group">
+          <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 group-hover:scale-110 transition-transform mx-auto mb-3 flex items-center justify-center">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-slate-800">画像をドラッグ＆ドロップ</p>
+          <p class="text-xs text-slate-500 mt-1">またはクリックしてファイルを選択（複数選択可）</p>
+        </div>
+
+        <!-- 読み込んだ画像リスト -->
+        <div id="imageListWrapper" class="hidden mt-4 pt-4 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2.5 gap-2">
+            <span class="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+              結合順序 (<span id="imageCountLabel">0</span>枚)
+            </span>
+            <div class="flex items-center gap-1">
+              <button id="sortNameBtn" type="button" title="ファイル名順（自然順）に並び替え"
+                class="px-2 py-1 text-xs font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
+                </svg>
+                <span>名前順</span>
+              </button>
+              <button id="reverseOrderBtn" type="button" title="現在の並び順を反転"
+                class="px-2 py-1 text-xs font-medium text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                </svg>
+                <span>逆順</span>
+              </button>
+            </div>
+          </div>
+
+          <ul id="imageList" class="space-y-2 max-h-72 overflow-y-auto pr-1"></ul>
+          <p class="text-[11px] text-slate-400 mt-2">※ ドラッグまたは矢印ボタンで結合順を変更できます</p>
+        </div>
+      </section>
+
+      <!-- 2. 結合オプション設定 -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
+        <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+          <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          </svg>
+          <span>結合設定</span>
+        </h2>
+
+        <!-- 結合方向 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-2">結合する方向</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" data-direction="vertical"
+              class="dir-btn active flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 font-semibold text-sm transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+              </svg>
+              <span>縦に結合</span>
+            </button>
+            <button type="button" data-direction="horizontal"
+              class="dir-btn flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 font-semibold text-sm transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+              <span>横に結合</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- サイズが異なる場合の配置揃え -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-xs font-semibold text-slate-600">サイズが異なる画像の揃え位置</label>
+            <span class="text-[11px] text-slate-400">拡大縮小なし</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-align="start"
+              class="align-btn py-2 px-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50 transition">
+              左揃え / 上揃え
+            </button>
+            <button type="button" data-align="center"
+              class="align-btn active py-2 px-2 rounded-xl border border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-semibold transition">
+              中央揃え
+            </button>
+            <button type="button" data-align="end"
+              class="align-btn py-2 px-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-xs font-medium hover:bg-slate-50 transition">
+              右揃え / 下揃え
+            </button>
+          </div>
+        </div>
+
+        <!-- 画像間の余白 (Gap) & 外枠余白 (Padding) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="gapRange" class="text-xs font-semibold text-slate-600">画像間の余白</label>
+              <div class="flex items-center gap-1">
+                <input type="number" id="gapInput" min="0" max="500" value="0"
+                  class="w-14 text-right text-xs font-medium border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:border-indigo-500" />
+                <span class="text-xs text-slate-400">px</span>
+              </div>
+            </div>
+            <input type="range" id="gapRange" min="0" max="200" value="0"
+              class="w-full accent-indigo-600 cursor-pointer" />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="paddingRange" class="text-xs font-semibold text-slate-600">外枠の余白</label>
+              <div class="flex items-center gap-1">
+                <input type="number" id="paddingInput" min="0" max="500" value="0"
+                  class="w-14 text-right text-xs font-medium border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:border-indigo-500" />
+                <span class="text-xs text-slate-400">px</span>
+              </div>
+            </div>
+            <input type="range" id="paddingRange" min="0" max="200" value="0"
+              class="w-full accent-indigo-600 cursor-pointer" />
+          </div>
+        </div>
+
+        <!-- 背景色設定 -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-2">余白・隙間部分の背景</label>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-bg="transparent"
+              class="bg-btn active px-3 py-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1.5 transition">
+              <span class="w-3.5 h-3.5 rounded-sm checkerboard border border-slate-300 inline-block"></span>
+              <span>透過</span>
+            </button>
+            <button type="button" data-bg="#ffffff"
+              class="bg-btn px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-medium flex items-center gap-1.5 hover:border-slate-300 transition">
+              <span class="w-3.5 h-3.5 rounded-sm bg-white border border-slate-300 inline-block"></span>
+              <span>白</span>
+            </button>
+            <button type="button" data-bg="#000000"
+              class="bg-btn px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-medium flex items-center gap-1.5 hover:border-slate-300 transition">
+              <span class="w-3.5 h-3.5 rounded-sm bg-black border border-slate-300 inline-block"></span>
+              <span>黒</span>
+            </button>
+            <label class="px-2.5 py-1.5 rounded-xl border-2 border-slate-200 bg-white text-slate-700 text-xs font-medium flex items-center gap-1.5 hover:border-slate-300 cursor-pointer transition" title="任意の色を選択">
+              <input type="color" id="customBgColor" value="#f1f5f9" class="w-4 h-4 rounded border-0 p-0 bg-transparent cursor-pointer" />
+              <span>任意色</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 保存・ダウンロード設定 -->
+      <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <h2 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+          <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>保存設定</span>
+        </h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="formatSelect" class="block text-xs font-semibold text-slate-600 mb-1">ファイル形式</label>
+            <select id="formatSelect"
+              class="w-full text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-indigo-500">
+              <option value="image/png">PNG（無劣化・透過対応）</option>
+              <option value="image/jpeg">JPEG（軽量・透過なし）</option>
+              <option value="image/webp">WebP（高圧縮・透過対応）</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="fileNameInput" class="block text-xs font-semibold text-slate-600 mb-1">ファイル名</label>
+            <div class="flex items-center border border-slate-200 rounded-xl overflow-hidden focus-within:border-indigo-500">
+              <input type="text" id="fileNameInput" value="merged_image" placeholder="merged_image"
+                class="w-full text-sm px-3 py-2 focus:outline-none" />
+              <span id="fileExtLabel" class="px-2.5 py-2 bg-slate-50 text-xs text-slate-500 border-l border-slate-200 select-none">.png</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 画質スライダー (JPEG / WebP 時のみ表示) -->
+        <div id="qualityWrapper" class="hidden pt-1">
+          <div class="flex items-center justify-between mb-1">
+            <label for="qualityRange" class="text-xs font-semibold text-slate-600">出力画質（圧縮率）</label>
+            <span id="qualityValueLabel" class="text-xs font-semibold text-indigo-600">95%</span>
+          </div>
+          <input type="range" id="qualityRange" min="10" max="100" value="95"
+            class="w-full accent-indigo-600 cursor-pointer" />
+        </div>
+
+        <!-- ダウンロードボタン -->
+        <button id="downloadBtn" type="button" disabled
+          class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] disabled:bg-slate-300 disabled:pointer-events-none text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>結合した画像をダウンロード</span>
+        </button>
+      </section>
+    </div>
+
+    <!-- 右カラム: リアルタイムプレビュー (7カラム) -->
+    <div class="lg:col-span-7 flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden lg:sticky lg:top-22 min-h-[460px] lg:h-[calc(100vh-7rem)]">
+      <!-- プレビューヘッダーバー -->
+      <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-slate-700">プレビュー</span>
+          <span id="outputDimensions" class="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-mono text-slate-600">
+            0 × 0 px
+          </span>
+          <span id="estimatedSize" class="hidden sm:inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-xs font-medium text-indigo-700">
+            -- KB
+          </span>
+        </div>
+
+        <!-- 表示倍率切り替え -->
+        <div class="flex items-center bg-slate-200/70 p-0.5 rounded-lg">
+          <button type="button" id="zoomFitBtn"
+            class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-800 shadow-2xs transition">
+            全体表示
+          </button>
+          <button type="button" id="zoomActualBtn"
+            class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition">
+            100% 実寸
+          </button>
+        </div>
+      </div>
+
+      <!-- キャンバスサイズ警告バナー -->
+      <div id="sizeWarningBanner" class="hidden px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+        <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+        <span>出力解像度が非常に大きいため、お使いのブラウザの上限（約16,384px）により一部が正常に描画されない場合があります。</span>
+      </div>
+
+      <!-- プレビュー表示エリア -->
+      <div id="previewContainer" class="flex-1 checkerboard relative overflow-auto flex items-center justify-center p-6">
+        <!-- 未選択時のプレースホルダー -->
+        <div id="emptyPreviewState" class="text-center max-w-xs mx-auto p-6 rounded-2xl bg-white/90 backdrop-blur-xs border border-slate-200/80 shadow-xs">
+          <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 mx-auto mb-3 flex items-center justify-center">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-slate-700">プレビューエリア</p>
+          <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+            左のエリアまたは画面上に画像をドロップすると、リアルタイムで結合結果が表示されます。
+          </p>
+        </div>
+
+        <!-- 結合結果キャンバス -->
+        <canvas id="resultCanvas" class="hidden shadow-lg ring-1 ring-black/10 transition-all"></canvas>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    /**
+     * Image Stitcher アプリケーションロジック
+     * 画像そのもののピクセルサイズ・アスペクト比は一切変更せず、
+     * 原寸のまま縦または横に結合してエクスポートします。
+     */
+    (() => {
+      // アプリケーション状態管理
+      const state = {
+        images: [], // { id, name, file, img, width, height, thumbUrl }
+        direction: 'vertical', // 'vertical' | 'horizontal'
+        align: 'center', // 'start' | 'center' | 'end'
+        gap: 0,
+        padding: 0,
+        bgColor: 'transparent', // 'transparent' | hex string
+        format: 'image/png',
+        quality: 0.95,
+        zoomMode: 'fit', // 'fit' | 'actual'
+        draggedIndex: null
+      };
+
+      // DOM要素の参照取得
+      const els = {
+        globalDropOverlay: document.getElementById('globalDropOverlay'),
+        toastContainer: document.getElementById('toastContainer'),
+        headerStats: document.getElementById('headerStats'),
+        clearAllBtn: document.getElementById('clearAllBtn'),
+        fileInput: document.getElementById('fileInput'),
+        dropZone: document.getElementById('dropZone'),
+        imageListWrapper: document.getElementById('imageListWrapper'),
+        imageCountLabel: document.getElementById('imageCountLabel'),
+        imageList: document.getElementById('imageList'),
+        sortNameBtn: document.getElementById('sortNameBtn'),
+        reverseOrderBtn: document.getElementById('reverseOrderBtn'),
+        dirBtns: document.querySelectorAll('.dir-btn'),
+        alignBtns: document.querySelectorAll('.align-btn'),
+        gapRange: document.getElementById('gapRange'),
+        gapInput: document.getElementById('gapInput'),
+        paddingRange: document.getElementById('paddingRange'),
+        paddingInput: document.getElementById('paddingInput'),
+        bgBtns: document.querySelectorAll('.bg-btn'),
+        customBgColor: document.getElementById('customBgColor'),
+        formatSelect: document.getElementById('formatSelect'),
+        fileNameInput: document.getElementById('fileNameInput'),
+        fileExtLabel: document.getElementById('fileExtLabel'),
+        qualityWrapper: document.getElementById('qualityWrapper'),
+        qualityRange: document.getElementById('qualityRange'),
+        qualityValueLabel: document.getElementById('qualityValueLabel'),
+        downloadBtn: document.getElementById('downloadBtn'),
+        outputDimensions: document.getElementById('outputDimensions'),
+        estimatedSize: document.getElementById('estimatedSize'),
+        zoomFitBtn: document.getElementById('zoomFitBtn'),
+        zoomActualBtn: document.getElementById('zoomActualBtn'),
+        sizeWarningBanner: document.getElementById('sizeWarningBanner'),
+        previewContainer: document.getElementById('previewContainer'),
+        emptyPreviewState: document.getElementById('emptyPreviewState'),
+        resultCanvas: document.getElementById('resultCanvas')
+      };
+
+      let sizeCalcTimer = null;
+
+      /**
+       * トースト通知を表示（alertの代替）
+       */
+      function showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        const colors = {
+          info: 'bg-slate-800 text-white',
+          success: 'bg-emerald-600 text-white',
+          warning: 'bg-amber-600 text-white',
+          error: 'bg-rose-600 text-white'
+        };
+        toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0`;
+        toast.textContent = message;
+        els.toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      /**
+       * バイト数を人間が読みやすい表記にフォーマット
+       */
+      function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+      }
+
+      /**
+       * 複数画像ファイルの読み込み処理
+       */
+      async function handleFiles(fileList) {
+        const files = Array.from(fileList).filter(file => file.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('画像ファイルを選択してください', 'warning');
+          return;
+        }
+
+        let loadedCount = 0;
+        for (const file of files) {
+          try {
+            const item = await loadImageFile(file);
+            state.images.push(item);
+            loadedCount++;
+          } catch (err) {
+            console.error('Failed to load image:', file.name, err);
+            showToast(`${file.name} の読み込みに失敗しました`, 'error');
+          }
+        }
+
+        if (loadedCount > 0) {
+          showToast(`${loadedCount}枚の画像を追加しました`, 'success');
+          updateUI();
+        }
+      }
+
+      /**
+       * 単一ファイルからHTMLImageElementとメタ情報を生成
+       */
+      function loadImageFile(file) {
+        return new Promise((resolve, reject) => {
+          const objectUrl = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            resolve({
+              id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`,
+              name: file.name,
+              file,
+              img,
+              width: img.naturalWidth,
+              height: img.naturalHeight,
+              thumbUrl: objectUrl
+            });
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Image decode error'));
+          };
+          img.src = objectUrl;
+        });
+      }
+
+      /**
+       * 画像リストUIの描画と並び替えイベント設定
+       */
+      function renderImageList() {
+        els.imageList.innerHTML = '';
+        const count = state.images.length;
+
+        els.imageCountLabel.textContent = count;
+        els.headerStats.textContent = `${count}枚の画像`;
+        els.clearAllBtn.disabled = count === 0;
+        els.downloadBtn.disabled = count === 0;
+
+        if (count === 0) {
+          els.imageListWrapper.classList.add('hidden');
+          return;
+        }
+        els.imageListWrapper.classList.remove('hidden');
+
+        state.images.forEach((item, index) => {
+          const li = document.createElement('li');
+          li.draggable = true;
+          li.dataset.index = index;
+          li.className = 'flex items-center gap-2.5 p-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition cursor-grab active:cursor-grabbing group';
+
+          li.innerHTML = `
+            <span class="text-slate-400 group-hover:text-slate-600 shrink-0" title="ドラッグして並び替え">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16" />
+              </svg>
+            </span>
+            <span class="w-5 h-5 rounded-md bg-indigo-100 text-indigo-700 text-[11px] font-bold flex items-center justify-center shrink-0">
+              ${index + 1}
+            </span>
+            <img src="${item.thumbUrl}" alt="" class="w-10 h-10 object-cover rounded-lg border border-slate-200 bg-white shrink-0" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-slate-800 truncate" title="${item.name}">${item.name}</p>
+              <p class="text-[11px] text-slate-500 font-mono">${item.width} × ${item.height} px</p>
+            </div>
+            <div class="flex items-center gap-0.5 shrink-0">
+              <button type="button" class="move-up-btn p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg disabled:opacity-30 disabled:pointer-events-none" ${index === 0 ? 'disabled' : ''} title="前へ移動">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                </svg>
+              </button>
+              <button type="button" class="move-down-btn p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg disabled:opacity-30 disabled:pointer-events-none" ${index === count - 1 ? 'disabled' : ''} title="後ろへ移動">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              <button type="button" class="remove-btn p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg" title="削除">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          `;
+
+          // ボタン操作イベント
+          li.querySelector('.move-up-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            moveImage(index, index - 1);
+          });
+          li.querySelector('.move-down-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            moveImage(index, index + 1);
+          });
+          li.querySelector('.remove-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeImage(index);
+          });
+
+          // リスト内ドラッグ＆ドロップ並び替え
+          li.addEventListener('dragstart', (e) => {
+            state.draggedIndex = index;
+            li.classList.add('dragging-item');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(index));
+          });
+
+          li.addEventListener('dragend', () => {
+            state.draggedIndex = null;
+            li.classList.remove('dragging-item');
+            document.querySelectorAll('#imageList li').forEach(el => el.classList.remove('drag-over-item'));
+          });
+
+          li.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            if (state.draggedIndex !== null && state.draggedIndex !== index) {
+              li.classList.add('drag-over-item');
+            }
+          });
+
+          li.addEventListener('dragleave', () => {
+            li.classList.remove('drag-over-item');
+          });
+
+          li.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            li.classList.remove('drag-over-item');
+            if (state.draggedIndex !== null && state.draggedIndex !== index) {
+              moveImage(state.draggedIndex, index);
+            }
+          });
+
+          els.imageList.appendChild(li);
+        });
+      }
+
+      /**
+       * 画像の順番を移動
+       */
+      function moveImage(fromIndex, toIndex) {
+        if (toIndex < 0 || toIndex >= state.images.length) return;
+        const [moved] = state.images.splice(fromIndex, 1);
+        state.images.splice(toIndex, 0, moved);
+        updateUI();
+      }
+
+      /**
+       * 指定インデックスの画像を削除
+       */
+      function removeImage(index) {
+        const [removed] = state.images.splice(index, 1);
+        if (removed && removed.thumbUrl) {
+          URL.revokeObjectURL(removed.thumbUrl);
+        }
+        updateUI();
+      }
+
+      /**
+       * すべての画像をクリア
+       */
+      function clearAllImages() {
+        state.images.forEach(item => {
+          if (item.thumbUrl) URL.revokeObjectURL(item.thumbUrl);
+        });
+        state.images = [];
+        els.fileInput.value = '';
+        updateUI();
+        showToast('すべての画像をクリアしました');
+      }
+
+      /**
+       * 結合キャンバスの描画（元のピクセルサイズをそのまま維持）
+       */
+      function renderCanvas() {
+        const count = state.images.length;
+        const canvas = els.resultCanvas;
+
+        if (count === 0) {
+          canvas.classList.add('hidden');
+          els.emptyPreviewState.classList.remove('hidden');
+          els.outputDimensions.textContent = '0 × 0 px';
+          els.estimatedSize.textContent = '-- KB';
+          els.sizeWarningBanner.classList.add('hidden');
+          return;
+        }
+
+        els.emptyPreviewState.classList.add('hidden');
+        canvas.classList.remove('hidden');
+
+        const isVertical = state.direction === 'vertical';
+        const gap = Math.max(0, Number(state.gap) || 0);
+        const padding = Math.max(0, Number(state.padding) || 0);
+
+        let maxCrossSize = 0;
+        let totalMainSize = 0;
+
+        state.images.forEach((item, idx) => {
+          const main = isVertical ? item.height : item.width;
+          const cross = isVertical ? item.width : item.height;
+          if (cross > maxCrossSize) maxCrossSize = cross;
+          totalMainSize += main + (idx > 0 ? gap : 0);
+        });
+
+        const totalWidth = isVertical
+          ? maxCrossSize + padding * 2
+          : totalMainSize + padding * 2;
+        const totalHeight = isVertical
+          ? totalMainSize + padding * 2
+          : maxCrossSize + padding * 2;
+
+        // ブラウザのCanvas最大サイズ超過チェック
+        const exceedsLimit = totalWidth > 16384 || totalHeight > 16384 || (totalWidth * totalHeight > 268435456);
+        els.sizeWarningBanner.classList.toggle('hidden', !exceedsLimit);
+
+        // キャンバス解像度を確定
+        canvas.width = totalWidth;
+        canvas.height = totalHeight;
+
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, totalWidth, totalHeight);
+
+        // 背景塗りつぶし（JPEGの場合は透過非対応のため白をデフォルト適用）
+        const effectiveBg = (state.format === 'image/jpeg' && state.bgColor === 'transparent')
+          ? '#ffffff'
+          : state.bgColor;
+
+        if (effectiveBg !== 'transparent') {
+          ctx.fillStyle = effectiveBg;
+          ctx.fillRect(0, 0, totalWidth, totalHeight);
+        }
+
+        // 各画像を原寸（1:1ピクセル）で描画
+        let cursor = padding;
+        state.images.forEach((item) => {
+          let x = 0;
+          let y = 0;
+
+          if (isVertical) {
+            y = cursor;
+            if (state.align === 'start') {
+              x = padding;
+            } else if (state.align === 'end') {
+              x = padding + (maxCrossSize - item.width);
+            } else {
+              x = padding + Math.floor((maxCrossSize - item.width) / 2);
+            }
+            cursor += item.height + gap;
+          } else {
+            x = cursor;
+            if (state.align === 'start') {
+              y = padding;
+            } else if (state.align === 'end') {
+              y = padding + (maxCrossSize - item.height);
+            } else {
+              y = padding + Math.floor((maxCrossSize - item.height) / 2);
+            }
+            cursor += item.width + gap;
+          }
+
+          // スケーリング引数を指定せず原寸描画
+          ctx.drawImage(item.img, x, y);
+        });
+
+        // プレビュー表示倍率スタイルの更新
+        applyZoomStyle(totalWidth, totalHeight);
+
+        // 解像度表示の更新
+        els.outputDimensions.textContent = `${totalWidth.toLocaleString()} × ${totalHeight.toLocaleString()} px`;
+
+        // 推定ファイルサイズの非同期計算（スライダー操作時の負荷軽減のためデバウンス）
+        clearTimeout(sizeCalcTimer);
+        els.estimatedSize.textContent = '計算中...';
+        sizeCalcTimer = setTimeout(() => {
+          try {
+            canvas.toBlob((blob) => {
+              if (blob) {
+                els.estimatedSize.textContent = `約 ${formatBytes(blob.size)}`;
+              } else {
+                els.estimatedSize.textContent = '-- KB';
+              }
+            }, state.format, state.quality);
+          } catch (e) {
+            els.estimatedSize.textContent = '-- KB';
+          }
+        }, 200);
+      }
+
+      /**
+       * プレビューのズーム表示（全体表示 vs 100%実寸）切り替え
+       */
+      function applyZoomStyle(width, height) {
+        const canvas = els.resultCanvas;
+        if (state.zoomMode === 'fit') {
+          els.previewContainer.classList.add('items-center', 'justify-center');
+          els.previewContainer.classList.remove('items-start', 'justify-start');
+          canvas.style.maxWidth = '100%';
+          canvas.style.maxHeight = '100%';
+          canvas.style.width = 'auto';
+          canvas.style.height = 'auto';
+        } else {
+          els.previewContainer.classList.remove('items-center', 'justify-center');
+          els.previewContainer.classList.add('items-start', 'justify-start');
+          canvas.style.maxWidth = 'none';
+          canvas.style.maxHeight = 'none';
+          canvas.style.width = `${width}px`;
+          canvas.style.height = `${height}px`;
+        }
+      }
+
+      /**
+       * UI全体の同期更新
+       */
+      function updateUI() {
+        renderImageList();
+        renderCanvas();
+      }
+
+      /**
+       * 結合画像のダウンロード実行
+       */
+      function downloadMergedImage() {
+        if (state.images.length === 0) return;
+
+        const extMap = {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/webp': 'webp'
+        };
+        const ext = extMap[state.format] || 'png';
+        const rawName = els.fileNameInput.value.trim() || 'merged_image';
+        const sanitizedName = rawName.replace(/[\\/:*?"<>|]/g, '_');
+        const filename = `${sanitizedName}.${ext}`;
+
+        try {
+          els.resultCanvas.toBlob((blob) => {
+            if (!blob) {
+              showToast('画像の生成に失敗しました（サイズが大きすぎる可能性があります）', 'error');
+              return;
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`${filename} をダウンロードしました`, 'success');
+          }, state.format, state.quality);
+        } catch (err) {
+          console.error(err);
+          showToast('ダウンロード処理中にエラーが発生しました', 'error');
+        }
+      }
+
+      // ==========================================
+      // イベントリスナー登録
+      // ==========================================
+
+      // ドロップゾーンクリック＆キーボード
+      els.dropZone.addEventListener('click', () => els.fileInput.click());
+      els.dropZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          els.fileInput.click();
+        }
+      });
+
+      // ファイル選択input
+      els.fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFiles(e.target.files);
+          els.fileInput.value = '';
+        }
+      });
+
+      // 画面全体のドラッグ＆ドロップ対応（外部ファイルのドロップ）
+      let dragCounter = 0;
+      window.addEventListener('dragenter', (e) => {
+        if (state.draggedIndex !== null) return; // リスト内の並び替えドラッグは無視
+        if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+          dragCounter++;
+          els.globalDropOverlay.classList.remove('hidden');
+          els.globalDropOverlay.classList.add('flex');
+        }
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        if (state.draggedIndex !== null) return;
+        dragCounter--;
+        if (dragCounter <= 0) {
+          dragCounter = 0;
+          els.globalDropOverlay.classList.add('hidden');
+          els.globalDropOverlay.classList.remove('flex');
+        }
+      });
+
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragCounter = 0;
+        els.globalDropOverlay.classList.add('hidden');
+        els.globalDropOverlay.classList.remove('flex');
+
+        if (state.draggedIndex !== null) return;
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      // 並び替え便利ボタン（名前順・逆順）
+      els.sortNameBtn.addEventListener('click', () => {
+        state.images.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        updateUI();
+        showToast('ファイル名順に並び替えました');
+      });
+
+      els.reverseOrderBtn.addEventListener('click', () => {
+        state.images.reverse();
+        updateUI();
+        showToast('並び順を反転しました');
+      });
+
+      // クリアボタン
+      els.clearAllBtn.addEventListener('click', clearAllImages);
+
+      // 結合方向切り替え
+      els.dirBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.direction = btn.dataset.direction;
+          els.dirBtns.forEach(b => {
+            const active = b === btn;
+            b.classList.toggle('border-indigo-600', active);
+            b.classList.toggle('bg-indigo-50', active);
+            b.classList.toggle('text-indigo-700', active);
+            b.classList.toggle('border-slate-200', !active);
+            b.classList.toggle('bg-white', !active);
+            b.classList.toggle('text-slate-600', !active);
+          });
+          renderCanvas();
+        });
+      });
+
+      // 配置揃え切り替え
+      els.alignBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.align = btn.dataset.align;
+          els.alignBtns.forEach(b => {
+            const active = b === btn;
+            b.classList.toggle('border-indigo-600', active);
+            b.classList.toggle('bg-indigo-50', active);
+            b.classList.toggle('text-indigo-700', active);
+            b.classList.toggle('font-semibold', active);
+            b.classList.toggle('border-slate-200', !active);
+            b.classList.toggle('bg-white', !active);
+            b.classList.toggle('text-slate-600', !active);
+            b.classList.toggle('font-medium', !active);
+          });
+          renderCanvas();
+        });
+      });
+
+      // 画像間の余白（スライダーと数値入力の双方向同期）
+      els.gapRange.addEventListener('input', (e) => {
+        state.gap = Number(e.target.value);
+        els.gapInput.value = state.gap;
+        renderCanvas();
+      });
+      els.gapInput.addEventListener('input', (e) => {
+        const val = Math.max(0, Math.min(1000, Number(e.target.value) || 0));
+        state.gap = val;
+        els.gapRange.value = Math.min(200, val);
+        renderCanvas();
+      });
+
+      // 外枠の余白（スライダーと数値入力の双方向同期）
+      els.paddingRange.addEventListener('input', (e) => {
+        state.padding = Number(e.target.value);
+        els.paddingInput.value = state.padding;
+        renderCanvas();
+      });
+      els.paddingInput.addEventListener('input', (e) => {
+        const val = Math.max(0, Math.min(1000, Number(e.target.value) || 0));
+        state.padding = val;
+        els.paddingRange.value = Math.min(200, val);
+        renderCanvas();
+      });
+
+      // 背景色選択
+      function updateBgButtons(activeBtn) {
+        els.bgBtns.forEach(b => {
+          const isActive = b === activeBtn;
+          b.classList.toggle('border-indigo-600', isActive);
+          b.classList.toggle('bg-indigo-50', isActive);
+          b.classList.toggle('text-indigo-700', isActive);
+          b.classList.toggle('font-semibold', isActive);
+          b.classList.toggle('border-slate-200', !isActive);
+          b.classList.toggle('bg-white', !isActive);
+          b.classList.toggle('text-slate-700', !isActive);
+        });
+      }
+
+      els.bgBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.bgColor = btn.dataset.bg;
+          updateBgButtons(btn);
+          renderCanvas();
+        });
+      });
+
+      els.customBgColor.addEventListener('input', (e) => {
+        state.bgColor = e.target.value;
+        updateBgButtons(null);
+        renderCanvas();
+      });
+
+      // 出力フォーマット・画質設定
+      els.formatSelect.addEventListener('change', (e) => {
+        state.format = e.target.value;
+        const extMap = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+        els.fileExtLabel.textContent = extMap[state.format] || '.png';
+
+        const showQuality = state.format === 'image/jpeg' || state.format === 'image/webp';
+        els.qualityWrapper.classList.toggle('hidden', !showQuality);
+        renderCanvas();
+      });
+
+      els.qualityRange.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.quality = val / 100;
+        els.qualityValueLabel.textContent = `${val}%`;
+        renderCanvas();
+      });
+
+      // プレビュー表示倍率ボタン
+      els.zoomFitBtn.addEventListener('click', () => {
+        state.zoomMode = 'fit';
+        els.zoomFitBtn.classList.add('bg-white', 'text-slate-800', 'shadow-2xs', 'font-semibold');
+        els.zoomFitBtn.classList.remove('text-slate-600', 'font-medium');
+        els.zoomActualBtn.classList.remove('bg-white', 'text-slate-800', 'shadow-2xs', 'font-semibold');
+        els.zoomActualBtn.classList.add('text-slate-600', 'font-medium');
+        applyZoomStyle(els.resultCanvas.width, els.resultCanvas.height);
+      });
+
+      els.zoomActualBtn.addEventListener('click', () => {
+        state.zoomMode = 'actual';
+        els.zoomActualBtn.classList.add('bg-white', 'text-slate-800', 'shadow-2xs', 'font-semibold');
+        els.zoomActualBtn.classList.remove('text-slate-600', 'font-medium');
+        els.zoomFitBtn.classList.remove('bg-white', 'text-slate-800', 'shadow-2xs', 'font-semibold');
+        els.zoomFitBtn.classList.add('text-slate-600', 'font-medium');
+        applyZoomStyle(els.resultCanvas.width, els.resultCanvas.height);
+      });
+
+      // ダウンロードボタン
+      els.downloadBtn.addEventListener('click', downloadMergedImage);
+    })();
+  </script>
+</body>
+</html>
